@@ -134,9 +134,6 @@ pub struct Hypr {
     /// Different each time Hyprland starts.
     pub instance: String,
     socket: PathBuf,
-    /// Whether what it dispatches may move the pointer, as Hyprland's
-    /// `cursor.warp_on_change_workspace` has it do when you go to a workspace.
-    warps: bool,
 }
 
 impl Hypr {
@@ -155,15 +152,7 @@ impl Hypr {
         Ok(Self {
             socket: runtime.join("hypr").join(&signature).join(".socket.sock"),
             instance: signature,
-            warps: true,
         })
-    }
-
-    /// The same, but unless `warps`, what it dispatches leaves the pointer
-    /// where it is: for a click, where the pointer jumping to the window
-    /// would be in the way.
-    pub fn warping(self, warps: bool) -> Self {
-        Self { warps, ..self }
     }
 
     /// Hyprland's events (`openwindow>>...`), one line each, read on a
@@ -278,11 +267,6 @@ impl Hypr {
     /// Runs a Lua dispatch expression, such as
     /// `hl.dsp.focus({ workspace = "name:ren:1" })`.
     pub fn dispatch(&self, expression: &str) -> Result<()> {
-        if !self.warps {
-            return self
-                .eval(&without_warps(expression))
-                .with_context(|| format!("Hyprland refused `{expression}`"));
-        }
         let reply = self.request(&format!("dispatch {expression}"))?;
         let reply = reply.trim();
         if reply == "ok" {
@@ -290,6 +274,14 @@ impl Hypr {
         } else {
             bail!("Hyprland refused `{expression}`: {reply}")
         }
+    }
+
+    /// Runs a Lua dispatch expression with `cursor.no_warps` on, so the
+    /// pointer stays where it is: for a click, where the pointer jumping to
+    /// the window would be in the way.
+    pub fn dispatch_no_warp(&self, expression: &str) -> Result<()> {
+        self.eval(&without_warps(expression))
+            .with_context(|| format!("Hyprland refused `{expression}`"))
     }
 }
 
@@ -339,7 +331,7 @@ pub fn focus_workspace(selector: &str) -> String {
 
 /// Lua that dispatches `expression` with `cursor.no_warps` on, so the pointer
 /// stays where it is, and then puts it back as it was.
-pub fn without_warps(expression: &str) -> String {
+fn without_warps(expression: &str) -> String {
     format!(
         "local no_warps = hl.get_config(\"cursor.no_warps\")\n\
          hl.config({{ cursor = {{ no_warps = true }} }})\n\

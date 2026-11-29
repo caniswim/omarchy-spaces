@@ -47,7 +47,7 @@ enum Cmd {
         /// What it's called, or its id; 'home' for the plain workspaces.
         space: String,
         /// Leave the pointer where it is, rather than move it to the window
-        /// you land on, as Omarchy has Hyprland do: for a click on the bar.
+        /// you land on, as Omarchy has Hyprland do: for a click on the sidebar.
         #[arg(long)]
         no_warp: bool,
     },
@@ -356,11 +356,11 @@ fn run_tab(command: TabCmd) -> anyhow::Result<()> {
             command,
         }),
         TabCmd::Go { tab, no_warp } => match name::parse_slot(&tab) {
-            Some(n) => commands::go_to_tab(commands::Target::Slot(n), !no_warp),
-            None => commands::go_to_named_tab(tab, !no_warp),
+            Some(n) => commands::go_to_tab(commands::Target::Slot(n), no_warp),
+            None => commands::go_to_named_tab(tab, no_warp),
         },
-        TabCmd::Next => commands::go_to_tab(commands::Target::Next, true),
-        TabCmd::Prev => commands::go_to_tab(commands::Target::Prev, true),
+        TabCmd::Next => commands::go_to_tab(commands::Target::Next, false),
+        TabCmd::Prev => commands::go_to_tab(commands::Target::Prev, false),
         TabCmd::Rename { first, second } => match second {
             Some(new_name) => commands::rename_tab(Some(first), new_name),
             None => commands::rename_tab(None, first),
@@ -409,7 +409,7 @@ fn main() -> ExitCode {
             command,
         }),
         Cmd::Current { json } => commands::current(json),
-        Cmd::Go { space, no_warp } => commands::go(space, !no_warp),
+        Cmd::Go { space, no_warp } => commands::go(space, no_warp),
         Cmd::Next => commands::step(true),
         Cmd::Prev => commands::step(false),
         Cmd::Ls { json } => commands::ls(json),

@@ -304,7 +304,7 @@ BarWidget {
           : Array.isArray(root.tabsSettings.numerals) ? root.tabsSettings.numerals : null
         labels: root.tabsSettings.labels !== false
         newTab: root.tabsSettings.newTab !== false
-        onGoToTab: function(target) { root.run(["space", "tab", "go", "--no-warp", target]) }
+        onGoToTab: function(target) { spacesApi.goToTab(target) }
         onNewTabRequested: root.run(["space", "tab", "new"])
         onTabMenuRequested: function(id, x, y) { root.openTabMenu(id, x, y) }
         onReorderRequested: function(id, pos) { root.run(["space", "tab", "reorder", id, String(pos)]) }
