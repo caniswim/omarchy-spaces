@@ -168,9 +168,10 @@ pub fn current(json: bool) -> Result<()> {
     Ok(())
 }
 
-/// `space go <space>`: the space's last-focused workspace, or its first.
-pub fn go(target: String) -> Result<()> {
-    let hypr = Hypr::from_env()?;
+/// `space go <space>`: the space's last-focused workspace, or its first,
+/// leaving the pointer where it is unless `warp`.
+pub fn go(target: String, warp: bool) -> Result<()> {
+    let hypr = Hypr::from_env()?.warping(warp);
     let (rows, _) = live::load_rows(Some(&hypr))?;
     let id = live::resolve(&rows, &target)?;
     switch(&hypr, &id)

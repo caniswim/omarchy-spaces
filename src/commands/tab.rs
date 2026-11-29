@@ -230,9 +230,10 @@ pub fn new_tab_cmd(opts: NewTabOptions) -> Result<()> {
     Ok(())
 }
 
-/// `space tab go <n>`, `next` and `prev`: a tab of the active space.
-pub fn go_to_tab(target: Target) -> Result<()> {
-    let hypr = Hypr::from_env()?;
+/// `space tab go <n>`, `next` and `prev`: a tab of the active space, leaving
+/// the pointer where it is unless `warp`.
+pub fn go_to_tab(target: Target, warp: bool) -> Result<()> {
+    let hypr = Hypr::from_env()?.warping(warp);
     let _turn = matches!(target, Target::Next | Target::Prev)
         .then(take_turn)
         .transpose()?;
@@ -259,9 +260,10 @@ pub fn go_to_tab(target: Target) -> Result<()> {
     Ok(())
 }
 
-/// `space tab go <id>`: a tab of any space, on whichever monitor it is.
-pub fn go_to_named_tab(tab: String) -> Result<()> {
-    let hypr = Hypr::from_env()?;
+/// `space tab go <id>`: a tab of any space, on whichever monitor it is,
+/// leaving the pointer where it is unless `warp`.
+pub fn go_to_named_tab(tab: String, warp: bool) -> Result<()> {
+    let hypr = Hypr::from_env()?.warping(warp);
     let (rows, seen) = live::load_rows(Some(&hypr))?;
     let active = hypr.active_workspace()?;
     let here = name::locate(active.id, &active.name);

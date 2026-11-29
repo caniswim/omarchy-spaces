@@ -303,7 +303,9 @@ Item {
     if (index >= 0 && index < root.shownRows.length) root.picked = root.shownRows[index].id
   }
 
-  function activate(index) {
+  // `clicked` leaves the pointer where it is, rather than have it jump to the
+  // window you land on, so you can click on from space to space.
+  function activate(index, clicked) {
     if (root.searching && root.shownRows.length === 0 && !(root.watch && root.watch.ready)) {
       root.pending = true
       return
@@ -313,7 +315,7 @@ Item {
     if (root.controller) root.controller.closeMenu()
     root.endSearch()
     // It says why in a notification if it can't.
-    Quickshell.execDetached(["space", "go", row.id])
+    Quickshell.execDetached(clicked ? ["space", "go", "--no-warp", row.id] : ["space", "go", row.id])
   }
 
   // Moves the space at `from` in the list to `to`, where a drag dropped it.

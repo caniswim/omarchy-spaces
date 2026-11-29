@@ -134,6 +134,9 @@ pub struct Hypr {
     /// Different each time Hyprland starts.
     pub instance: String,
     socket: PathBuf,
+    /// Whether what it dispatches may move the pointer, as Hyprland's
+    /// `cursor.warp_on_change_workspace` has it do when you go to a workspace.
+    warps: bool,
 }
 
 impl Hypr {
@@ -152,7 +155,15 @@ impl Hypr {
         Ok(Self {
             socket: runtime.join("hypr").join(&signature).join(".socket.sock"),
             instance: signature,
+            warps: true,
         })
+    }
+
+    /// The same, but unless `warps`, what it dispatches leaves the pointer
+    /// where it is: for a click, where the pointer jumping to the window
+    /// would be in the way.
+    pub fn warping(self, warps: bool) -> Self {
+        Self { warps, ..self }
     }
 
     /// Hyprland's events (`openwindow>>...`), one line each, read on a
@@ -267,6 +278,11 @@ impl Hypr {
     /// Runs a Lua dispatch expression, such as
     /// `hl.dsp.focus({ workspace = "name:ren:1" })`.
     pub fn dispatch(&self, expression: &str) -> Result<()> {
+        if !self.warps {
+            return self
+                .eval(&without_warps(expression))
+                .with_context(|| format!("Hyprland refused `{expression}`"));
+        }
         let reply = self.request(&format!("dispatch {expression}"))?;
         let reply = reply.trim();
         if reply == "ok" {
@@ -319,6 +335,18 @@ pub fn name_is_free(workspaces: &[Workspace], name: &str) -> bool {
 /// it doesn't exist.
 pub fn focus_workspace(selector: &str) -> String {
     format!("hl.dsp.focus({{ workspace = {} }})", lua_string(selector))
+}
+
+/// Lua that dispatches `expression` with `cursor.no_warps` on, so the pointer
+/// stays where it is, and then puts it back as it was.
+pub fn without_warps(expression: &str) -> String {
+    format!(
+        "local no_warps = hl.get_config(\"cursor.no_warps\")\n\
+         hl.config({{ cursor = {{ no_warps = true }} }})\n\
+         local ok, err = pcall(function() hl.dispatch({expression}) end)\n\
+         hl.config({{ cursor = {{ no_warps = no_warps }} }})\n\
+         if not ok then error(err) end"
+    )
 }
 
 /// Move a window to a workspace by selector, and go along with it when
@@ -435,6 +463,17 @@ fn current_uid() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dispatches_without_warps_and_puts_them_back() {
+        let lua = without_warps(&focus_workspace("name:ren:1"));
+        assert!(lua.starts_with("local no_warps = hl.get_config(\"cursor.no_warps\")\n"));
+        assert!(lua.contains(
+            r#"pcall(function() hl.dispatch(hl.dsp.focus({ workspace = "name:ren:1" })) end)"#
+        ));
+        assert!(lua.contains("hl.config({ cursor = { no_warps = no_warps } })"));
+        assert!(lua.ends_with("if not ok then error(err) end"));
+    }
 
     #[test]
     fn builds_dispatch_expressions() {
