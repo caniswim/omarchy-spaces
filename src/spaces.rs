@@ -3,10 +3,11 @@
 //!
 //! A space is a set of Hyprland workspaces, `<id>:1` to `<id>:10`, and lives
 //! as long as they do: when its last window closes and you leave it,
-//! Hyprland drops its workspaces and the space is gone. Hyprland is the
-//! source of truth for which spaces exist and their windows; this file only
-//! adds what Hyprland can't hold. Entries for spaces Hyprland no longer has
-//! are pruned whenever the live list is read.
+//! Hyprland drops its workspaces and the space is gone, unless `spaces.keep`
+//! is enabled. Kept spaces live in this store until explicitly closed.
+//! Hyprland remains the source of truth for windows and tabs. This file adds
+//! their metadata and, with `spaces.keep`, the project slots that are empty.
+//! Otherwise entries Hyprland no longer has are pruned on each live-list read.
 //!
 //! An id is a space's for good: no other is ever given it, and the space gets
 //! it back when it's restored (`restore.rs`). So what's still kept by an id,
@@ -30,6 +31,10 @@ const VERSION: u32 = 1;
 /// What Spaces remembers about one space.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
+    /// An explicit close request. Keep its metadata while an app still has
+    /// a window (it may need to save), then forget it even with `spaces.keep`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub closing: bool,
     /// The name you gave it. Without one, it is called after its folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -143,10 +148,11 @@ impl Store {
         self.spaces.entry(id.to_string()).or_default()
     }
 
-    /// Forgets spaces Hyprland no longer has. `home` is always there.
-    pub fn prune(&mut self, live: &BTreeSet<String>) {
+    /// Forgets spaces Hyprland no longer has, unless kept and not explicitly
+    /// closed. `home` is always there.
+    pub fn prune(&mut self, live: &BTreeSet<String>, keep: bool) {
         self.spaces
-            .retain(|id, _| id == name::HOME || live.contains(id));
+            .retain(|id, entry| id == name::HOME || live.contains(id) || (keep && !entry.closing));
     }
 
     /// An id for a new space: `s1`, `s2`, ..., the next that never was one's.
@@ -356,7 +362,7 @@ mod tests {
         assert_eq!(store.get("s2").unwrap().tabs[&3], "server");
 
         let live: BTreeSet<String> = ["s2".to_string(), "s4".to_string()].into();
-        store.prune(&live);
+        store.prune(&live, false);
         assert_eq!(store.spaces.keys().collect::<Vec<_>>(), ["home", "s2"]);
     }
 
@@ -382,6 +388,25 @@ mod tests {
         // From before the count was lost, or from another computer.
         assert!(store.claim_id("s20", &set(&[])));
         assert_eq!(store.fresh_id(&set(&[])), "s21");
+    }
+
+    #[test]
+    fn kept_spaces_end_only_after_an_explicit_close_and_their_last_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::lock(dir.path()).unwrap();
+        store.entry("s1").name = Some("Project".into());
+        store.entry("s2").closing = true;
+        store.prune(&BTreeSet::from(["s2".into()]), true);
+        assert!(store.get("s1").is_some(), "kept without a workspace");
+        assert!(store.get("s2").is_some(), "an app may still need to save");
+        store.prune(&BTreeSet::new(), true);
+        assert!(store.get("s1").is_some());
+        assert!(store.get("s2").is_none(), "explicitly closed and now empty");
+        store.prune(&BTreeSet::new(), false);
+        assert!(
+            store.get("s1").is_none(),
+            "turning keep off restores pruning"
+        );
     }
 
     #[test]

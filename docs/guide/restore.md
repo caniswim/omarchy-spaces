@@ -24,6 +24,11 @@ Each part can be turned off in the [config](configuration.md).
 
 ## What's saved
 
+With `[spaces] keep = true`, spaces without any restorable windows are saved
+and restored too, with their names, icons, folders, metadata and sidebar order.
+Restoring an empty space opens no terminal or browser. They also remain in
+the sidebar when automatic window restoration is disabled.
+
 To open your spaces again, Spaces saves what's in them as you go: the terminals' folders, the conversations, and the addresses of the pages open in your browser, except in incognito windows. It all stays in `~/.local/state/omarchy-spaces`, for only you to read.
 
 | File | Holds |

@@ -99,6 +99,7 @@ pub(crate) fn session_of(
     snapshot: &Snapshot,
     browsers: &Browsers,
     before: &[&Session],
+    keep: bool,
 ) -> Session {
     let spaces = rows
         .iter()
@@ -140,7 +141,7 @@ pub(crate) fn session_of(
                     windows.push(saved);
                 }
             }
-            if windows.is_empty() {
+            if windows.is_empty() && (!keep || row.id == HOME) {
                 return None;
             }
             let tabs: BTreeSet<u8> = windows.iter().map(|w| w.tab).collect();
@@ -329,7 +330,7 @@ pub fn restore(file: Option<PathBuf>, auto: bool) -> Result<()> {
             // In the sidebar, they keep their order.
             order: now + spaces.len() as u64,
         };
-        if !space.saved.windows.is_empty() {
+        if !space.saved.windows.is_empty() || (config.spaces.keep && !space.saved.home) {
             space.open_terminals(&hypr, &config, &mut opened, || {
                 let mut left = session.clone();
                 left.spaces.remove(0);
@@ -337,10 +338,11 @@ pub fn restore(file: Option<PathBuf>, auto: bool) -> Result<()> {
             })?;
             space.prune_closed(&hypr);
             if !space.has_browser(None) {
-                if space.addresses.iter().any(Option::is_some) {
+                if space.addresses.iter().any(Option::is_some) || config.spaces.keep {
                     space.note_restored(&hypr, config.restore.browsers)?;
-                } else if !space.saved.home {
-                    let workspace = session_workspace(&space.id, space.saved.windows[0].tab);
+                }
+                if !space.saved.home && !space.addresses.iter().any(Option::is_some) {
+                    let workspace = session_workspace(&space.id, space.first_tab());
                     reserve::release(&paths::reserved_dir(), &workspace);
                 }
             }
@@ -349,7 +351,7 @@ pub fn restore(file: Option<PathBuf>, auto: bool) -> Result<()> {
                     space.arrange(&hypr, key);
                 }
             }
-            if space.addresses.iter().any(Option::is_some) {
+            if space.addresses.iter().any(Option::is_some) || config.spaces.keep {
                 space.describe()?;
             }
             spaces.push(space);
@@ -360,7 +362,8 @@ pub fn restore(file: Option<PathBuf>, auto: bool) -> Result<()> {
 
     let active = spaces.iter().find(|space| space.saved.active);
     let back = active.and_then(Restoring::back);
-    let mut landed = go_back(&hypr, &start, &opened, back.as_deref(), false)?;
+    let empty = config.spaces.keep && active.is_some_and(|space| space.saved.windows.is_empty());
+    let mut landed = go_back(&hypr, &start, &opened, back.as_deref(), empty)?;
     let mut broken = HashSet::new();
     for space in spaces.iter_mut().filter(|s| s.has_browser(None)) {
         if config.restore.browsers {
@@ -373,7 +376,7 @@ pub fn restore(file: Option<PathBuf>, auto: bool) -> Result<()> {
                 space.arrange(&hypr, key);
             }
         }
-        if space.addresses.iter().any(Option::is_some) {
+        if space.addresses.iter().any(Option::is_some) || config.spaces.keep {
             space.describe()?;
         }
         if space.saved.active && !landed {
@@ -452,9 +455,16 @@ impl Restoring {
         self.saved.windows.iter().map(|w| w.tab).collect()
     }
 
+    fn first_tab(&self) -> u8 {
+        self.saved
+            .windows
+            .first()
+            .map_or(self.saved.last.unwrap_or(1), |window| window.tab)
+    }
+
     /// The tab you were on.
     fn back(&self) -> Option<String> {
-        let first = self.saved.windows.first()?.tab;
+        let first = self.first_tab();
         Some(session_selector(
             &[],
             &self.id,
@@ -471,11 +481,11 @@ impl Restoring {
         opened: &mut HashSet<String>,
         opening: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
-        self.id = match self.saved.windows.first() {
-            Some(first) if !self.saved.home => {
-                fresh_space(hypr, first.tab, self.saved.id.as_deref())?
-            }
-            _ => HOME.to_string(),
+        self.id = if self.saved.home {
+            HOME.to_string()
+        } else {
+            let first = self.first_tab();
+            fresh_space(hypr, first, self.saved.id.as_deref())?
         };
         let mut opening = Some(opening);
         for n in 0..self.saved.windows.len() {
@@ -593,6 +603,7 @@ impl Restoring {
         let saved = &self.saved;
         let mut store = Store::lock(&paths::state_dir())?;
         let entry = store.entry(&self.id);
+        entry.closing = false;
         for (tab, name) in &saved.tabs {
             entry.tabs.entry(*tab).or_insert_with(|| name.clone());
         }

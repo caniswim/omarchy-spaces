@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 
 use crate::browser;
+use crate::config::Config;
 use crate::context;
 use crate::folder::Folder;
 use crate::hypr::{self, Hypr};
@@ -697,12 +698,16 @@ fn named_after(terminal: &Terminal) -> Folder {
 
 /// Every space: `home` first, then the rest in the order they were made.
 /// Without `live` (no Hyprland), the spaces the store remembers. Updates the
-/// store: new spaces, the terminals they follow, and gone ones pruned.
-pub(crate) fn rows(store: &mut Store, live: Option<&Live>, last: &Last) -> Vec<Row> {
+/// store: new spaces, the terminals they follow, and gone ones pruned unless
+/// empty spaces are kept.
+pub(crate) fn rows(store: &mut Store, live: Option<&Live>, last: &Last, keep: bool) -> Vec<Row> {
     let ids: Vec<String> = match live {
         Some(live) => {
-            let spaces = live.spaces();
-            store.prune(&spaces);
+            let mut spaces = live.spaces();
+            store.prune(&spaces, keep);
+            if keep {
+                spaces.extend(store.spaces.keys().filter(|id| *id != HOME).cloned());
+            }
             for id in &spaces {
                 let open = live.workspaces.get(id);
                 let entry = store.entry(id);
@@ -821,6 +826,14 @@ pub(crate) fn load_rows(hypr: Option<&Hypr>) -> Result<(Vec<Row>, Option<Seen>)>
 /// holds up only this command.
 pub(crate) fn lock_rows(hypr: Option<&Hypr>) -> Result<(Store, Vec<Row>, Option<Seen>)> {
     let state_dir = paths::state_dir();
+    // A broken or half-written config must not erase empty project spaces.
+    let keep = match Config::load() {
+        Ok(config) => config.spaces.keep,
+        Err(error) => {
+            eprintln!("space: warning: {error:#}");
+            true
+        }
+    };
     let mut known = Store::load(&state_dir)?.spaces;
     loop {
         let live = match hypr {
@@ -835,7 +848,7 @@ pub(crate) fn lock_rows(hypr: Option<&Hypr>) -> Result<(Store, Vec<Row>, Option<
             continue;
         }
         let last = Last::load(&state_dir)?;
-        let rows = rows(&mut store, live.as_ref().map(|(_, live)| live), &last);
+        let rows = rows(&mut store, live.as_ref().map(|(_, live)| live), &last, keep);
         if let Err(e) = store.save() {
             eprintln!("space: warning: {e:#}");
         }

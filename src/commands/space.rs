@@ -9,8 +9,8 @@ use anyhow::{Result, bail};
 use serde::Serialize;
 
 use super::{
-    focus, focus_with, forget, fresh_space, moved, open_terminal_then, opens_with, remember,
-    resolve_dir, run_on_new, take_turn, target_space,
+    focus, focus_with, forget, fresh_space, hold_tabs, moved, open_terminal_then, opens_with,
+    remember, resolve_dir, run_on_new, take_turn, target_space,
 };
 use crate::config::Config;
 use crate::context;
@@ -504,6 +504,7 @@ fn restamp(store: &mut Store, order: &[String]) {
 /// it, so it can still stop to save.
 pub fn close(target: Option<String>) -> Result<()> {
     let hypr = Hypr::from_env()?;
+    let _tabs = hold_tabs()?;
     let (rows, seen) = live::load_rows(Some(&hypr))?;
     let id = target_space(target, &rows, seen.as_ref())?;
     let (_, live) = seen.expect("read from Hyprland");
@@ -514,6 +515,15 @@ pub fn close(target: Option<String>) -> Result<()> {
         .iter()
         .find(|r| r.id == id)
         .map_or(id.clone(), |r| r.label.clone());
+
+    // Keep the metadata while an app answers its close request, then let the
+    // normal live-list pruning remove the space even when empty ones are kept.
+    let keep = Config::load_or_default().spaces.keep;
+    if keep {
+        let mut store = Store::lock(&paths::state_dir())?;
+        store.entry(&id).closing = true;
+        store.save()?;
+    }
 
     let windows: Vec<String> = hypr
         .clients()?
@@ -539,6 +549,7 @@ pub fn close(target: Option<String>) -> Result<()> {
     }
     forget(&id);
     match windows.len() {
+        0 if keep => println!("Closed '{label}'"),
         0 => println!("No windows open in '{label}'"),
         1 => println!("Closed 1 window in '{label}'"),
         n => println!("Closed {n} windows in '{label}'"),

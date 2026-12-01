@@ -19,6 +19,8 @@ type Unknown = BTreeMap<String, IgnoredAny>;
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// Whether empty spaces stay in the sidebar.
+    pub spaces: Spaces,
     /// What runs inside new terminals (`space shell`).
     pub terminal: Terminal,
     /// What comes back after a restart (`space restore`).
@@ -29,6 +31,16 @@ pub struct Config {
     pub new_space: OnNew,
     /// What a new tab opens with (`space tab new`).
     pub new_tab: OnNew,
+    #[serde(flatten)]
+    unknown: Unknown,
+}
+
+/// `[spaces]`: the lifetime of a project, independently of its windows.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Spaces {
+    /// Keep a space until explicitly closed, even with no windows or tabs.
+    pub keep: bool,
     #[serde(flatten)]
     unknown: Unknown,
 }
@@ -151,6 +163,7 @@ impl Config {
     fn unknown(&self) -> Vec<String> {
         [
             ("", &self.unknown),
+            ("spaces.", &self.spaces.unknown),
             ("terminal.", &self.terminal.unknown),
             ("restore.", &self.restore.unknown),
             ("sounds.", &self.sounds.unknown),
@@ -182,6 +195,17 @@ mod tests {
         assert!(restore.auto && restore.agents && restore.browsers);
         assert!(!config.sounds.enabled, "no new noises unless you ask");
         assert_eq!(config.terminal.wrapper, None);
+        assert!(!config.spaces.keep);
+    }
+
+    #[test]
+    fn keeping_empty_spaces_is_opt_in() {
+        assert!(read("[spaces]\nkeep = true\n").unwrap().spaces.keep);
+        assert!(!read("[spaces]\nkeep = false\n").unwrap().spaces.keep);
+        assert_eq!(
+            read("[spaces]\nkepp = true\n").unwrap().unknown(),
+            ["spaces.kepp"]
+        );
     }
 
     #[test]

@@ -46,4 +46,11 @@ A tab is found by its name, as the bar shows it, never by a `name:` selector mad
 
 `~/.local/state/omarchy-spaces/spaces.json` holds what Hyprland can't about each live space: the name, icon and metadata you gave it, the terminal it follows and that terminal's last folder. The saved sessions are beside it (see [Restoring your spaces](../guide/restore.md#whats-saved)); `space watch` saves them as they change, and after a restart the plugin runs `space restore`.
 
+With `[spaces] keep = true`, the store also keeps empty project slots. The
+live list combines those entries with Hyprland's spaces, while Hyprland still
+owns windows and tabs. `space close` marks an entry as closing; pruning only
+removes it after its last workspace ends, so an app can still stop to save.
+Empty project slots are included in saved sessions without placeholder windows
+or persistent Hyprland workspace rules.
+
 All of these say their `version`. One that can't be read, or that a newer `space` made, is put aside as `<name>.broken-<time>` beside it rather than saved over.

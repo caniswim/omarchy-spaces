@@ -3,6 +3,9 @@
 Spaces works without a config. To change something, make `~/.config/omarchy-spaces/config.toml`, with only the settings you want. These are all of them, as they are by default:
 
 ```toml
+[spaces]
+keep = false      # true: keep empty spaces until you explicitly close them
+
 [terminal]
 # wrapper = ["space", "rex", "shell"] # a command your shell runs through in new terminals
 
@@ -24,6 +27,14 @@ enabled = false   # play a sound when an agent starts waiting for you, or finish
 ```
 
 Changes count at once. A setting Spaces doesn't know gets a warning, and the others still count.
+
+With `spaces.keep = true`, closing or moving the last window out of a space
+keeps its id, name, icon, folder, metadata and place in the sidebar. You can
+go back to it, send windows to it, and use it after a restart without keeping
+a terminal open. Right-click **Close space**, or run `space close <space>`,
+to remove it. An app can still stop to save before its space disappears.
+Tabs keep their usual lifetime and numbering; an empty space opens on a new
+tab when you go to it. Turning `keep` off removes spaces that are already empty.
 
 See [Restoring your spaces](restore.md) and [Agent status](agent-status.md) for what these do.
 

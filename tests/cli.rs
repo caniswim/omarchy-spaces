@@ -2236,6 +2236,165 @@ fn close_closes_the_spaces_windows_and_leaves_it() {
 }
 
 #[test]
+fn kept_spaces_survive_emptying_leaving_and_restarting_until_explicitly_closed() {
+    let env = Env::new();
+    let config = env.dir(".config/omarchy-spaces").join("config.toml");
+    fs::write(&config, "[spaces]\nkeep = true\n").unwrap();
+    env.add_window("1");
+    let project = env.dir("project");
+    let window = env.add_terminal("s1:1", &project);
+    env.add_terminal("s2:1", &env.dir("other"));
+    env.ok(&["rename", "s1", "Project"]);
+    env.ok(&["icon", "s1", "P"]);
+    env.ok(&["meta", "set", "-s", "s1", "owner", "me"]);
+    let before = env.ls_json();
+
+    env.set_active("s1:1");
+    env.close_window(&window);
+    env.ok(&["go", "home"]);
+    let rows = env.ls_json();
+    assert_eq!(rows.len(), 3);
+    for key in ["id", "label", "icon", "folder", "meta"] {
+        assert_eq!(rows[1][key], before[1][key], "{key}");
+    }
+    assert_eq!(rows[1]["windows"], json!([]));
+    assert_eq!(rows[1]["tabs"], json!([]));
+    env.ok(&["go", "Project"]);
+    assert_eq!(env.active(), "s1:1");
+    env.ok(&["go", "home"]);
+
+    // A new Hyprland starts with no project workspaces. The same on-disk
+    // entries must still appear in the same order, without opening windows.
+    {
+        let mut hypr = env.hypr.lock().unwrap();
+        hypr.windows.clear();
+        hypr.addresses.clear();
+        hypr.workspaces.retain(|(_, name)| name == "1");
+    }
+    assert_eq!(env.ls_json().len(), 3);
+    env.ok(&["go", "--nth", "1"]);
+    assert_eq!(env.active(), "s1:1");
+    env.ok(&["close", "Project"]);
+    let rows = env.ls_json();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1]["id"], "s2");
+    env.ok(&["close", "s2"]);
+    assert_eq!(env.ls_json().len(), 1);
+}
+
+#[test]
+fn empty_spaces_are_still_removed_when_keep_is_disabled() {
+    let env = Env::new();
+    let config = env.dir(".config/omarchy-spaces").join("config.toml");
+    fs::write(&config, "[spaces]\nkeep = true\n").unwrap();
+    let window = env.add_terminal("s1:1", &env.dir("project"));
+    assert_eq!(env.ls_json().len(), 2);
+    env.close_window(&window);
+    assert_eq!(env.ls_json().len(), 2);
+    fs::write(&config, "[broken").unwrap();
+    assert_eq!(env.ls_json().len(), 2, "a bad config must not erase spaces");
+    fs::write(&config, "[spaces]\nkeep = false\n").unwrap();
+    assert_eq!(env.ls_json().len(), 1);
+}
+
+#[test]
+fn keeping_spaces_still_allows_explicit_close_with_windows() {
+    let env = Env::new();
+    fs::write(
+        env.dir(".config/omarchy-spaces").join("config.toml"),
+        "[spaces]\nkeep = true\n",
+    )
+    .unwrap();
+    env.add_terminal("s1:1", &env.dir("project"));
+    env.set_active("s1:1");
+    env.ok(&["close", "s1"]);
+    assert!(env.windows().is_empty());
+    assert_eq!(env.ls_json().len(), 1);
+}
+
+#[test]
+fn moving_the_last_window_out_keeps_the_source_space_as_a_destination() {
+    let env = Env::new();
+    fs::write(
+        env.dir(".config/omarchy-spaces").join("config.toml"),
+        "[spaces]\nkeep = true\n",
+    )
+    .unwrap();
+    env.add_terminal("s1:1", &env.dir("project"));
+    env.ok(&["rename", "s1", "Project"]);
+    env.set_active("s1:1");
+    env.ok(&["window", "send", "home"]);
+    assert_eq!(env.ls_json()[1]["label"], "Project");
+    assert_eq!(env.ls_json()[1]["windows"], json!([]));
+    env.ok(&["window", "send", "Project"]);
+    assert_eq!(env.active(), "s1:1");
+    assert_eq!(env.windows(), ["s1:1"]);
+}
+
+#[test]
+fn restore_keeps_empty_spaces_without_opening_a_terminal() {
+    let env = Env::new();
+    fs::write(
+        env.dir(".config/omarchy-spaces").join("config.toml"),
+        "[spaces]\nkeep = true\n",
+    )
+    .unwrap();
+    let saved = json!({"instance": "before", "spaces": [
+        {"id": "s14", "name": "Project", "icon": "P", "folder": env.dir("project"),
+         "meta": {"owner": "me"}, "active": true, "last": 1, "windows": []},
+        {"id": "s20", "name": "Other", "windows": []}
+    ]});
+    fs::create_dir_all(env.state()).unwrap();
+    fs::write(env.state().join("session.json"), saved.to_string()).unwrap();
+    env.ok(&["restore"]);
+    assert!(env.windows().is_empty());
+    assert!(!env.home().join("launched").exists());
+    let rows = env.ls_json();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[1]["id"], "s14");
+    assert_eq!(rows[1]["label"], "Project");
+    assert_eq!(rows[1]["icon"], "P");
+    assert_eq!(rows[1]["meta"]["owner"], "me");
+    assert_eq!(rows[2]["id"], "s20");
+    assert_eq!(env.active(), "s14:1");
+    env.ok(&["restore"]);
+    assert_eq!(
+        env.ls_json().len(),
+        3,
+        "restoring twice must not duplicate spaces"
+    );
+}
+
+#[test]
+fn watch_saves_kept_spaces_with_no_windows() {
+    let env = Env::new();
+    fs::write(
+        env.dir(".config/omarchy-spaces").join("config.toml"),
+        "[spaces]\nkeep = true\n",
+    )
+    .unwrap();
+    let window = env.add_terminal("s1:1", &env.dir("project"));
+    env.ok(&["rename", "s1", "Project"]);
+    env.close_window(&window);
+    let watch = Watch::start(&env);
+    assert_eq!(watch.next(Duration::from_secs(3)), ["home", "Project"]);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let saved = fs::read_to_string(env.state().join("session.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        if let Some(saved) = saved {
+            assert_eq!(saved["spaces"][0]["id"], "s1");
+            assert_eq!(saved["spaces"][0]["name"], "Project");
+            assert_eq!(saved["spaces"][0]["windows"], json!([]));
+            break;
+        }
+        assert!(Instant::now() < deadline, "empty space was not saved");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
 fn tab_send_renames_a_tab_into_another_space_and_goes_there() {
     let env = Env::new();
     env.add_terminal("s1:1", &env.dir("ren"));

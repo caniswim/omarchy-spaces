@@ -283,7 +283,9 @@ pub fn watch(sounds: bool) -> Result<()> {
             read_all = true;
             continue;
         }
-        let rows = live::rows(&mut store, Some(&live), &last);
+        // An unreadable config must not discard remembered empty spaces.
+        let keep = config.as_ref().is_none_or(|c| c.spaces.keep);
+        let rows = live::rows(&mut store, Some(&live), &last, keep);
         if let Err(e) = store.save() {
             eprintln!("space: warning: {e:#}");
         }
@@ -298,6 +300,7 @@ pub fn watch(sounds: bool) -> Result<()> {
                 .as_mut()
                 .map(session::Saver::before)
                 .unwrap_or_default(),
+            keep,
         );
         // Unlocked before printing, which waits for the reader.
         drop(store);

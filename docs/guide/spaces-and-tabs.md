@@ -12,6 +12,12 @@ A **space** holds one piece of work. Each space has its own **tabs**, and each t
 
 **Closing.** A space lasts as long as its windows. Close the last one, however it goes (`super+w`, `exit`, the app quitting), and the space ends, taking you back to the space you were in before. To close all of its windows at once, right-click it. Each app is asked to close, as `super+w` does, so it can still stop to save.
 
+To keep spaces as project slots even when empty, set `[spaces] keep = true`
+in your [config](configuration.md). Their names, icons, folders and sidebar
+positions stay across restarts. Only **Close space** or `space close` ends
+one; closing its last window or tab does not. This keeps spaces, not empty
+tabs: tabs still close and renumber as described below.
+
 ## Tabs
 
 **Opening.** Click `+` after the tabs. The tab opens with a terminal in the space's folder; in `home`, it opens empty.
